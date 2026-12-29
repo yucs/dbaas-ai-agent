@@ -63,6 +63,11 @@ def test_list_sites_clusters_and_hosts_returns_platform_inventory() -> None:
     assert all("supportedSoftwareTypes" in cluster for cluster in clusters)
     assert all("supportedNetworkNames" in cluster for cluster in clusters)
     assert all("clusterType" not in cluster for cluster in clusters)
+    assert all(
+        field not in cluster
+        for cluster in clusters
+        for field in ("updatedAt", "updatedBy", "updatedByName")
+    )
     assert any("mysql" in cluster["supportedSoftwareTypes"] for cluster in clusters)
     assert any("redis" in cluster["supportedSoftwareTypes"] for cluster in clusters)
     assert all(segment["name"] in {name for cluster in clusters for name in cluster["supportedNetworkNames"]} for segment in network_segments)

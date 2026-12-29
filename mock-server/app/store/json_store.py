@@ -1421,9 +1421,10 @@ class JsonDataStore:
             "createdAt": cluster.get("createdAt") or "2026-04-01 00:00:00",
             "createdBy": cluster.get("createdBy") or cluster.get("creator") or "system",
             "createdByName": cluster.get("createdByName") or cluster.get("creatorName") or "DBaaS",
-            "updatedAt": cluster.get("updatedAt") or cluster.get("gmtModified"),
-            "updatedBy": cluster.get("updatedBy") or cluster.get("editor"),
-            "updatedByName": cluster.get("updatedByName") or cluster.get("editorName"),
+            # 这些字段仍保留在 data/clusters.json 中，接口暂不返回，保持与 clusters.v1 一致。
+            # "updatedAt": cluster.get("updatedAt") or cluster.get("gmtModified"),
+            # "updatedBy": cluster.get("updatedBy") or cluster.get("editor"),
+            # "updatedByName": cluster.get("updatedByName") or cluster.get("editorName"),
         }
 
     def _supported_cpu_architectures_for_cluster(self, cluster_id: str) -> list[str]:

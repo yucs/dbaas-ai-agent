@@ -48,9 +48,10 @@ class ClusterSummary(ApiSchema):
     createdAt: str = Field(description="集群记录创建时间")
     createdBy: str = Field(description="集群记录创建人账号")
     createdByName: str = Field(description="集群记录创建人姓名")
-    updatedAt: str | None = Field(default=None, description="集群记录最近更新时间")
-    updatedBy: str | None = Field(default=None, description="集群记录最近更新人账号")
-    updatedByName: str | None = Field(default=None, description="集群记录最近更新人姓名")
+    # 为与 ai-agent 的 clusters.v1 保持一致，接口暂不返回以下字段；data 目录数据保持不变。
+    # updatedAt: str | None = Field(default=None, description="集群记录最近更新时间")
+    # updatedBy: str | None = Field(default=None, description="集群记录最近更新人账号")
+    # updatedByName: str | None = Field(default=None, description="集群记录最近更新人姓名")
 
 
 class NetworkSegmentSummary(ApiSchema):
