@@ -412,6 +412,7 @@ class SummarizationFactoryTests(unittest.TestCase):
             self.assertEqual(middleware._lc_helper.summary_prompt, "custom compression prompt")
             self.assertIs(middleware.model, summary_model)
             self.assertEqual(middleware._backend, "backend")
+            self.assertIs(middleware._reuse_agent_prompt, False)
 
     def test_patch_deepagents_summarization_factory_restores_original_factory(self) -> None:
         import deepagents.graph as deepagents_graph
@@ -458,7 +459,13 @@ class SummarizationFactoryTests(unittest.TestCase):
             AIMessage(content="第一轮回复"),
         ]
 
-        with self.assertLogs("dbass_ai_agent.agent.factory", level="INFO") as captured:
+        with (
+            patch(
+                "dbass_ai_agent.agent.factory.get_config",
+                return_value={"configurable": {"thread_id": "biz-thread"}},
+            ),
+            self.assertLogs("dbass_ai_agent.agent.factory", level="INFO") as captured,
+        ):
             summary = middleware._create_summary(messages_to_summarize)
 
         self.assertEqual(summary, "压缩摘要")
@@ -479,6 +486,10 @@ class SummarizationFactoryTests(unittest.TestCase):
             captured.output,
         )
         self.assertTrue(
+            any("thread_id=biz-thread" in line for line in captured.output),
+            captured.output,
+        )
+        self.assertFalse(
             any("history_path=" in line for line in captured.output),
             captured.output,
         )
@@ -506,11 +517,18 @@ class SummarizationFactoryTests(unittest.TestCase):
         ]
         notices = []
 
-        with capture_compression_notices(notices.append):
+        with (
+            patch(
+                "dbass_ai_agent.agent.factory.get_config",
+                return_value={"configurable": {"thread_id": "biz-thread"}},
+            ),
+            capture_compression_notices(notices.append),
+        ):
             middleware._create_summary(messages_to_summarize)
 
         self.assertEqual(len(notices), 2)
         self.assertEqual([notice.phase for notice in notices], ["started", "completed"])
+        self.assertEqual([notice.thread_id for notice in notices], ["biz-thread", "biz-thread"])
         self.assertEqual(notices[0].summarized_messages, 2)
         self.assertEqual(notices[0].keep, "('messages', 2)")
         self.assertEqual(notices[0].trigger, "('tokens', 100)")

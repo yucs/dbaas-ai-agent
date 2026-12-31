@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import sys
 import tempfile
 import unittest
@@ -41,7 +42,7 @@ class SummarizationMiddlewareTests(unittest.TestCase):
                 SUMMARY_TEXT,
                 "压缩后继续回复",
             ],
-            profile=ModelProfile(max_input_tokens=512),
+            profile=ModelProfile(max_input_tokens=100000),
         )
         backend = FilesystemBackend(root_dir=root_dir, virtual_mode=True)
         middleware = SummarizationMiddleware(
@@ -76,18 +77,74 @@ class SummarizationMiddlewareTests(unittest.TestCase):
 
             self.assertIsNotNone(event)
             self.assertEqual(event["cutoff_index"], 2)
-            self.assertEqual(event["file_path"], f"/conversation_history/{thread_id}.md")
+            session_id = state.values.get("_summarization_session_id")
+            self.assertRegex(session_id, r"^session_[0-9a-f]{32}$")
+            self.assertEqual(
+                event["file_path"],
+                f"/conversation_history/{session_id}.md",
+            )
             self.assertIn("第一轮问答已经完成", event["summary_message"].content)
             self.assertEqual(
                 event["summary_message"].additional_kwargs.get("lc_source"),
                 "summarization",
             )
 
-            history_file = Path(tmpdir) / "conversation_history" / f"{thread_id}.md"
+            history_file = Path(tmpdir) / "conversation_history" / f"{session_id}.md"
             self.assertTrue(history_file.exists())
             history = history_file.read_text(encoding="utf-8")
-            self.assertIn("Human: 第一轮问题", history)
-            self.assertIn("AI: 第一轮正常回复", history)
+            self.assertRegex(history, r"## Summarized at \S+")
+            self.assertIn('<message type="human">第一轮问题</message>', history)
+            self.assertIn('<message type="ai">第一轮正常回复</message>', history)
+
+    def test_repeated_summarization_reuses_session_id_and_appends_history(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            model = FakeListChatModel(
+                responses=[
+                    "第一轮正常回复",
+                    SUMMARY_TEXT,
+                    "第二轮正常回复",
+                    SUMMARY_TEXT,
+                    "第三轮正常回复",
+                ],
+                profile=ModelProfile(max_input_tokens=100000),
+            )
+            backend = FilesystemBackend(root_dir=tmpdir, virtual_mode=True)
+            middleware = SummarizationMiddleware(
+                model=model,
+                backend=backend,
+                trigger=("messages", 3),
+                keep=("messages", 1),
+            )
+            agent = create_agent(
+                model,
+                middleware=[middleware],
+                checkpointer=InMemorySaver(),
+            )
+            config = {"configurable": {"thread_id": "reuse-session-thread"}}
+
+            for index in range(1, 4):
+                agent.invoke(
+                    {"messages": [{"role": "user", "content": f"第{index}轮问题"}]},
+                    config=config,
+                )
+
+            state = agent.get_state(config=config)
+            session_id = state.values.get("_summarization_session_id")
+            event = state.values.get("_summarization_event")
+
+            self.assertRegex(session_id, r"^session_[0-9a-f]{32}$")
+            self.assertEqual(
+                event["file_path"],
+                f"/conversation_history/{session_id}.md",
+            )
+            history_file = Path(tmpdir) / "conversation_history" / f"{session_id}.md"
+            history = history_file.read_text(encoding="utf-8")
+            self.assertEqual(
+                len(re.findall(r"## Summarized at ", history)),
+                2,
+            )
+            self.assertIn('<message type="human">第1轮问题</message>', history)
+            self.assertIn('<message type="human">第2轮问题</message>', history)
 
     def test_summarization_event_replaces_old_messages_in_effective_context(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:

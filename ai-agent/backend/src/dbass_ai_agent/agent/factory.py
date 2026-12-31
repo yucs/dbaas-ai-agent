@@ -10,6 +10,7 @@ from typing import Any
 import httpx
 from langchain.agents.middleware.types import AgentMiddleware
 from langchain_core.messages import SystemMessage
+from langgraph.config import get_config
 
 from dbass_ai_agent.agent.compression_events import CompressionNotice, publish_compression_notice
 from dbass_ai_agent.config import Settings
@@ -25,11 +26,11 @@ logger = logging.getLogger(__name__)
 
 DEEPAGENTS_BUILTIN_TOOL_NAMES = frozenset(
     {
-        "write_todos",
         "ls",
         "read_file",
         "write_file",
         "edit_file",
+        "delete",
         "glob",
         "grep",
         "execute",
@@ -43,10 +44,10 @@ DEEPAGENTS_BUILTIN_TOOL_NAMES = frozenset(
 )
 DEEPAGENTS_BUILTIN_TOOLS_DISABLED_PROMPT = (
     "DBAAS runtime policy: DeepAgents built-in general-purpose tools are disabled "
-    "for this assistant, including todo tools, filesystem tools, shell execution, "
-    "and subagent task tools. Only use the DBAAS tools explicitly provided in "
-    "the current tool list. Never claim to launch subagents, read local files, "
-    "write local files, or run shell commands."
+    "for this assistant, including filesystem tools (read, write, edit, delete, "
+    "search), shell execution, and subagent task tools. Only use the DBAAS tools "
+    "explicitly provided in the current tool list. Never claim to launch subagents, "
+    "read or modify local files, or run shell commands."
 )
 
 
@@ -136,17 +137,24 @@ def _build_logged_summarization_middleware_class() -> type[Any]:
     class LoggedSummarizationMiddleware(SummarizationMiddleware):
         """App-specific wrapper that emits an info log when compression occurs."""
 
+        def _get_business_thread_id(self) -> str:
+            try:
+                config = get_config()
+            except RuntimeError:
+                return "-"
+            configurable = config.get("configurable") or {}
+            thread_id = configurable.get("thread_id")
+            return str(thread_id) if thread_id is not None else "-"
+
         def _before_summarize(self, messages_to_summarize: list[Any]) -> None:
-            thread_id = self._get_thread_id()
-            history_path = self._get_history_path()
+            thread_id = self._get_business_thread_id()
             logger.info(
                 "会话上下文开始压缩 thread_id=%s summarized_messages=%d keep=%s "
-                "trigger=%s history_path=%s",
+                "trigger=%s",
                 thread_id,
                 len(messages_to_summarize),
                 self._lc_helper.keep,
                 self._lc_helper.trigger,
-                history_path,
             )
             publish_compression_notice(
                 CompressionNotice(
@@ -159,18 +167,16 @@ def _build_logged_summarization_middleware_class() -> type[Any]:
             )
 
         def _on_summary(self, messages_to_summarize: list[Any], summary: str) -> None:
-            thread_id = self._get_thread_id()
-            history_path = self._get_history_path()
+            thread_id = self._get_business_thread_id()
             summarized_messages = len(messages_to_summarize)
             summary_chars = len(summary)
             logger.info(
                 "会话上下文已压缩 thread_id=%s summarized_messages=%d keep=%s "
-                "trigger=%s history_path=%s summary_chars=%d",
+                "trigger=%s summary_chars=%d",
                 thread_id,
                 summarized_messages,
                 self._lc_helper.keep,
                 self._lc_helper.trigger,
-                history_path,
                 summary_chars,
             )
             logger.info(
@@ -419,6 +425,7 @@ def build_summarization_middleware_factory(
             keep=("messages", keep_recent_messages),
             summary_prompt=summary_prompt,
             trim_tokens_to_summarize=None,
+            reuse_agent_prompt=False,
         )
 
     return _factory

@@ -1,4 +1,4 @@
-deepagents
+deepagents<0.8,>=0.7.58
 fastapi>=0.111.0
 httpx>=0.28.0
 langchain-openai
